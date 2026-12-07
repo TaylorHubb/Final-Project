@@ -1,0 +1,347 @@
+---
+title: "Differential Gene Expression Analysis of IFN-beta-Stimulated CD8 T Cells in Lupus Donors"
+output: pdf_document
+date: "2026-11-27"
+---
+
+# Section 1. Data-Set Selection
+
+Our dataset is the lupus peripheral blood mononuclear cell (PBMC) droplet single-cell RNA-sequencing dataset from GEO series GSE96583. The series is archived in NCBI's Gene Expression Omnibus (GEO) under accession GSE96583 and for our analysis we are working with the provided count files: full_control_CD8_donor_counts.csv and full_stimulated_CD8_donor_counts.csv.
+
+Raw count data is available for these counts: each of the two CSV files contains non-negative integer RNA counts across 35,635 genes for 8 donors in comma-separated value format.
+
+Paper Citation: Kang HM, Subramaniam M, Targ S, Nguyen M, Maliskova L, McCarthy E, Wan E, Wong S, Byrnes L, Lanata CM, Gate RE, Mostafavi S, Marson A, Zaitlen N, Criswell LA, Ye CJ. Multiplexed droplet single-cell RNA-sequencing using natural genetic variation. *Nature Biotechnology*. 2018;36(1):89–94. [doi:10.1038/nbt.4042](#0).
+
+Dataset Citation: Kang, H. M., Subramaniam, M., Targ, S., Nguyen, M., Maliskova, L., McCarthy, E., Wan, E., Wong, S., Byrnes, L., Lanata, C. M., Gate, R. E., Mostafavi, S., Marson, A., Zaitlen, N., Criswell, L. A., & Ye, C. J. (2018). *Multiplexed droplet single-cell RNA-sequencing using natural genetic variation* [Dataset; GEO accession GSE96583]. NCBI Gene Expression Omnibus. <https://www.ncbi.nlm.nih.gov/geo/query/acc.cgi?acc=GSE96583>
+
+# Section 2. Context
+
+To understand how immune cells respond to a signal, researchers need to consider both **what type of cell is responding** and **whose cells are being measured**. Two types of immune cells can respond differently to the same signal, and the response within one cell type can vary from person to person. Single-cell RNA sequencing (scRNA-seq) makes it possible to measure gene expression in individual cells. Comparing those measurements across people, however, can be difficult when each donor’s sample is processed separately. Differences in sample preparation or sequencing, known as batch effects, can be mistaken for biological differences between donors. Kang et al. (2018) asked whether cells from several donors could be pooled and processed together while preserving the ability to identify each cell’s donor.
+
+The researchers developed **demuxlet** to recover donor identity after sequencing. The tool compares naturally occurring genetic differences detected in the RNA sequences with the donors’ known genetic profiles. Using these differences, it assigns each cell to its most likely donor. It can also flag droplets that contain cells from two different donors, known as doublets. This allowed the researchers to process cells from multiple donors together and still compare gene expression at the donor level.
+
+To demonstrate what this approach could reveal about immune responses, the researchers examined how blood immune cells respond to **interferon beta (IFN-B)**, a signaling protein that can change gene expression. They collected peripheral blood mononuclear cells (PBMCs) from eight donors with systemic lupus erythematosus (SLE). PBMCs include several immune cell types, such as T cells, B cells, and monocytes. For each donor, one portion of the cells was exposed to IFN-B for six hours and the other was left untreated for the same period. The researchers then combined the eight untreated portions into one control pool and the eight stimulated portions into a second pool. After sequencing, they used demuxlet to assign cells to donors and used gene expression patterns to identify immune cell types. The authors then compared gene expression between the untreated and IFN-B-stimulated conditions within each immune cell type.  They reported that **3,055 genes were differentially expressed in at least one immune cell type** following IFN-B stimulation. They also observed differences in gene expression among donors within the same cell type.
+
+Our project focuses on **CD8+ T cells**, one of the immune cell types present in both pools. We use the original study’s cell-type annotations to select cells labeled as CD8+ T cells from the Gene Expression Omnibus (GEO) dataset GSE96583. For each gene, raw counts are summed across the selected CD8+ T cells separately for each donor and condition. This produces one pseudobulk gene expression profile per donor per condition. The data are stored in two CSV files, one for the untreated condition and one for the stimulated condition. Each file contains 35,635 gene rows, with an Ensembl gene identifier, a gene symbol, and eight donor count columns. Each value in a donor count column is the summed unique molecular identifier (UMI) count for one gene across the selected CD8+ T cells from that donor in that condition. The sample variables are donor identity and stimulation condition. Together, the two files provide 16 profiles arranged in eight matched donor pairs.
+
+We will use a paired DESeq2 analysis to examine which genes show higher or lower expression in CD8+ T cells after six hours of IFN-B stimulation. Each donor’s untreated profile serves as the control for their stimulated profile, allowing us to account for baseline differences in gene expression between people. This analysis characterizes the response to IFN-B in CD8+ T cells from the eight donors with SLE.
+
+# Section 3. Exploration
+
+```{r}
+##Load Data##
+
+library(tidyverse)
+#library(DESeq2)
+#library(dplyr)
+
+control_raw <- read.csv("full_control_CD8_donor_counts.csv", header = TRUE)
+stim_raw <- read.csv("full_stimulated_CD8_donor_counts.csv", header = TRUE)
+
+```
+
+```{r}
+##Structure Data##
+
+#Dimensions and Column Names
+dim(control_raw)
+dim(stim_raw)
+
+head(colnames(control_raw), 10)
+head(colnames(stim_raw), 10)
+
+#Variable Classes
+class(control_raw$gene_id)
+class(control_raw$gene_symbol)
+class(stim_raw$donor_1)
+
+#Summary Statistics
+summary(control_raw)
+summary(stim_raw)
+
+```
+
+Both the control and stimulated data frames have 35,635 rows (genes) and 10 columns (gene_id, gene_symbol, and donor_1 through donor_8). Gene_id and gene_symbol are stored as character variables and all eight donor values are stored as integers.
+
+```{r}
+##Data Wrangling##
+
+#Control
+control_long <- control_raw %>%
+  pivot_longer(
+    cols = starts_with("donor_"),
+    names_to = "donor",
+    values_to = "count"
+  ) %>%
+  mutate (
+    donor = as.factor(donor),
+    count = as.numeric(count),
+    log2_count1 = log2(count + 1)
+  )
+head(control_long, 8)
+
+#Stimulated
+stim_long <- stim_raw %>%
+  pivot_longer(
+    cols = starts_with("donor_"),
+    names_to = "donor",
+    values_to = "count"
+  ) %>%
+  mutate(
+    donor = as.factor(donor),
+    count = as.numeric(count),
+    log2_count1 = log2(count + 1)
+  )
+head(stim_long, 8)
+
+```
+
+Reshaping the count tables into long format (control_long and stim_long) creates gene_id, gene_symbol, donor, count, and log2_count1 columns for all 285,080 gene_donor pairs per condition, with the first few rows displaying MIR1302-10 across donor_1 through donor_8 with zero counts for both control and stim tables.
+
+```{r}
+##Overview of Samples and Features##
+
+#Control
+control_long %>%
+  group_by(donor) %>%
+  summarise(
+    mean_count = mean(count),
+    median_count = median(count),
+    max_count = max(count)
+  )
+ggplot(control_long, aes(x = log2_count1)) +
+  geom_histogram(bins = 50) +
+  labs(
+    title = "Distribution of Log2(count + 1) in Control CD8 T Cells",
+    x = "log2(count + 1)",
+    y = "Number of gene-donor entries"
+  ) +
+  theme_minimal()
+
+ggplot(control_long, aes(x = donor, y = log2_count1)) +
+  geom_boxplot() +
+  labs(
+    title = "Control CD8 T-Cell Expression by Donor",
+    x = "Donor",
+    y = "Log2(count + 1)"
+  ) +
+  theme_minimal()
+
+ggplot(control_long, aes(x = donor, y = log2_count1)) +
+  geom_point() +
+  labs(
+    title = "Control CD8 T Cell Gene Values Across Donors",
+    x = "Donor",
+    y = "Log2(count + 1)" ) +
+  theme_minimal()
+
+```
+
+Summarizing control_long by donor alongside the histogram, boxplot, and point plot of log2_count1 highlights strong right-skewness, heavy zero counts, and differences in spread and upper values across donors in the control group.
+
+```{r}
+#Stimulated
+stim_long %>%
+  group_by(donor) %>%
+  summarise(
+    mean_count = mean(count),
+    median_count = median(count),
+    max_count = max(count)
+  )
+
+ggplot(stim_long, aes(x = log2_count1)) +
+  geom_histogram(bins = 50) +
+  labs(
+    title = "Distribution of Log2(count + 1) in Stimulated CD8 T Cells",
+    x = "log2(count +1)",
+    y = "Number of gene-donor entries",
+  ) +
+  theme_minimal()
+
+ggplot(stim_long, aes(x = donor, y = log2_count1)) +
+  geom_boxplot() +
+  labs(
+    title = "Stimulated CD8 T Cell Expression by Donor",
+    x = "Donor",
+    y = "log2(count + 1)"
+  ) +
+  theme_minimal()
+
+ggplot(stim_long, aes(x = donor, y = log2_count1)) +
+  geom_point() +
+  labs(
+    title = "Stimulated CD8 T Cell Gene Values Across Donors", 
+    x = "Donor",
+    y = "log2(count + 1)"
+  ) +
+  theme_minimal()
+
+```
+
+Summarizing stim_long by donor alongside the histogram, boxplot, and point plot of log2_count1 shows the same heavy zero count, right-skewed count pattern and noticeable donor-to-donor variation in expression levels.
+
+```{r}
+##Possible Problems##
+
+#Control
+sum(is.na(control_raw))
+sum(is.na(control_long))
+table(control_long$donor)
+unique(control_long$donor)
+hist(
+  control_long$log2_count1,
+  main = "Histogram of log2(count + 1) in Control CD8 T Cells",
+  xlab = "log2(count + 1)",
+  ylab = "Frequency"
+  )
+qqnorm(
+  control_long$log2_count1,
+  main = "Normal Q-Q Plot: Control log2(count +1)"
+  )
+
+#Stimulated
+sum(is.na(stim_raw))
+sum(is.na(stim_long))
+table(stim_long$donor)
+unique(stim_long$donor)
+hist(
+  stim_long$log2_count1,
+  main = "Histogram of log2(count + 1) in Stimulated CD8 T Cells",
+  xlab = "log2(count + 1)",
+  ylab = "Frequency"
+  )
+qqnorm(
+  stim_long$log2_count1,
+  main = "Normal Q-Q Plot: Stimulated log2(count +1)"
+  )
+```
+
+There are no missing values for either groups and all donors are labelled consistently. Both histograms and Q-Q plots show strong right-skewness and departure from normality due to heavy zero inflation which need to be addressed before further downstream modelling.
+
+# Section 4. Analysis
+
+### 4a. Research Question
+
+\*\*Which genes are differentially expressed in the CD8 T cells post IFN-B stimulation in lupus patients?\*\*
+
+Kang et al. (2018) introduced demuxlet and examined responses across several immune cell types. Our focus will be a re-analysis of solely CD8 T cells using raw counts summed within each donor and condition to create pseudobulk profiles. We will compare gene expression between unstimulated and IFN-B stimulated cells in the same 8 patients using a paired DESeq2 analysis (Love et al., 2014). We will also examine how fold-change shrinkage affects gene rankings (Love et al., 2026), assess whether selected genes show consistent responses across donors and compare our findings with the paper's CD8-specific results.
+
+### 4b. Analysis Workflow
+
+#### **1. Creating the pseudobulk profiles (completed)**
+
+- Loaded the raw counts, cell barcodes, gene annotations and cell metadata 
+
+- Assigned the cell barcodes to the matrix columns and Ensembl gene IDs to the rows 
+
+- Selected cells labelled as CD8 T cells by the authors and classified as singlets (Kang et al., 2018)
+
+- Grouped selected cells by donor within each condition
+
+- Used Matrix::rowSums() to sum each genes counts across the selected cells from the same donor and condition 
+
+- Created one table per condition with gene IDs, gene symbols and donor_1 to donor_8. Each donor column represents one pseudobulk profile, giving 16 profiles from 8 paired patients. 
+
+#### **2. Combine the control and stimulated profiles**
+
+- Count Matrix: Match the control and stimulated tables by the gene_id column and combine the donor counts into one count matrix (35,635 genes x 16 profiles)
+
+- Sample table (16 profiles x 3 columns): Create a sample table with sample_id, donor and condition for the profiles. Match its row to the count matrix columns in the same order.
+
+#### **3. Filter out genes with little expression**
+
+- Keep genes with at least 10 raw counts in at least 8/16 profiles across both conditions (Love et al., 2026).
+
+#### **4. Normalization**
+
+- Use DESeq2’s median-of-ratios method to estimate a size factor for each profile (Love et al., 2014).
+
+#### **5. Explore sample relationships with PCA**
+
+- Apply a variance-stabilizing transformation using vst() to prepare the expression data for PCA (Love et al., 2026).
+
+- Plot the 16 profiles and label them by condition and donor to examine relationships and identify unusual profiles.
+
+#### **6. Test for differential expression**
+
+- Run a paired DESeq2 analysis using donor + condition to compare stimulated and control profiles and account for differences between patients (Love et al., 2026).
+
+- Extract log2 fold changes, p-values and adjusted p-values using results( ). Identify significant genes using padj \< 0.05 (Love et al., 2014).
+
+#### **7. Assess fold-change estimates and gene rankings**
+
+- Use lfcShrink() to obtain more stable log2 fold-change estimates and compare gene rankings before and after shrinkage (Love et al., 2026).
+
+- Among significant genes, highlight those with an absolute shrunken log2 fold change greater than 1 as having large estimated changes.
+
+#### **8. Visualize the findings**
+
+- Create a volcano plot showing fold changes and statistical significance and a heatmap showing VST-transformed expression for selected genes (Love et al., 2026).
+
+- Plot normalized expression for selected genes, connecting control and stimulated profiles from the same patient to see how responses vary between donors.
+
+#### **9. Additional check using limma**
+
+- Run limma on the VST-transformated expression data using donor + condition 
+
+- use the same genes and adjusted p-value cutoff to compare overlapping significant genes and direction of change with DESeq2. Discuss where the methods agree or differ.
+
+#### **10. Compare findings with the original study**
+
+- Check Supplementary Table 1 for the published CD8 results and match the gene identifiers to our results (Kang et al., 2018).
+
+- Compare overlapping genes, directions of change and leading genes. Discuss how differences in filtering and significance criteria could affect the findings.
+
+#### **11. Interpret the findings**
+
+- Interpret the findings as IFN-B responses within lupus patients since both conditions contain cells from the same eight patients (Kang et al., 2018).
+
+- Consider the number of donors, differences in CD8 cell counts and variation between patients when discussing the findings and their limitations.
+
+### 4c. Functions and Packages
+
++-------------------------------------------+-------------------------------------------------------+---------------------------------------------------------------------------------------------------------------------------+
+| Course Topic                              | Functions/Packages                                    | Used for                                                                                                                  |
++===========================================+=======================================================+===========================================================================================================================+
+| Data Wrangling                            | pivot_longer(), mutate(), filter() (tidyverse)        | Reshape donors 1-8 across both conditions, create factor/condition columns, and filter-out near-zero/uninformative genes. |
++-------------------------------------------+-------------------------------------------------------+---------------------------------------------------------------------------------------------------------------------------+
+| Visualization                             | ggplot(), geom_boxplot(), facet_wrap() (ggplot2)      | Compare distributions across donors and conditions.                                                                       |
++-------------------------------------------+-------------------------------------------------------+---------------------------------------------------------------------------------------------------------------------------+
+| Differential Expression                   | DESeqDataSetFromMatrix(), DESeq(), results() (DESeq2) | Changed gene extraction for control vs. stimulated comparison.                                                            |
++-------------------------------------------+-------------------------------------------------------+---------------------------------------------------------------------------------------------------------------------------+
+| Dimensionality Reduction/Linear Modelling | vst() (DESeq2)                                        | Prepare the variance stabilized data and explore the similarities across the 16 profiles.                                 |
+|                                           |                                                       |                                                                                                                           |
+|                                           | prcomp()(stats)                                       | Double check what differentially expressed genes overlap with DESeq2.                                                     |
+|                                           |                                                       |                                                                                                                           |
+|                                           | autoplot()(ggfortify)                                 |                                                                                                                           |
+|                                           |                                                       |                                                                                                                           |
+|                                           | lmFit(), eBayes(), topTable() (limma)                 |                                                                                                                           |
++-------------------------------------------+-------------------------------------------------------+---------------------------------------------------------------------------------------------------------------------------+
+
+# Section 5. Anticipated Roadblocks
+
++-------------------------------------------------+------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------+---------------------------------------------------------------------------------------------------------------------------------------+
+| Roadblock                                       | Why is it a problem?                                                                                                                                                                                                                                                         | Possible Actions                                                                                                                      |
++=================================================+==============================================================================================================================================================================================================================================================================+=======================================================================================================================================+
+| Small sample size / cell count variety          | There are only 8 paired lupus donors per condition (16 profiles in total) and the number of CD8 T cells and total counts vary substantially across donors and conditions. This can limit statistical power and confound treatment effects with donor/cell count differences, | Use a paired design formula (donor + condition) when constructing the DESeqDataSet to test for condition while controlling for donor. |
+|                                                 |                                                                                                                                                                                                                                                                              |                                                                                                                                       |
+|                                                 |                                                                                                                                                                                                                                                                              | Focus on primary sample comparison (control vs. stimulated) and report effect sizes alongside adjusted p-values.                      |
++-------------------------------------------------+------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------+---------------------------------------------------------------------------------------------------------------------------------------+
+| Skewed (non-normal) data / heavy zero inflation | Raw RNA count distributions are strongly skewed to the right and dominated by zeros. This can distort raw visual comparisons and affects normality assumptions of plain linear models.                                                                                       | Apply a log transformation to the data and investigate disruptions with histograms and qqplots.                                       |
+|                                                 |                                                                                                                                                                                                                                                                              |                                                                                                                                       |
+|                                                 |                                                                                                                                                                                                                                                                              | Use count-appropriate models (DESeq negative binomial models) on filtered unlogged counts.                                            |
++-------------------------------------------------+------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------+---------------------------------------------------------------------------------------------------------------------------------------+
+| Large data-set                                  | Each data-frame contains 35,635 genes across 8 donors (570,160 total gene-donor entries), therefore testing every gene slows down computation and inflates multiple-testing burden.                                                                                          | Filtered out lowly-expressed / near-zero genes.                                                                                       |
+|                                                 |                                                                                                                                                                                                                                                                              |                                                                                                                                       |
+|                                                 |                                                                                                                                                                                                                                                                              | Keep only compact summaries/ filtered objects while knitting to avoid memory limitations.                                             |
++-------------------------------------------------+------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------+---------------------------------------------------------------------------------------------------------------------------------------+
+
+# Section 6. References
+
+Kang, H. M., Subramaniam, M., Targ, S., Nguyen, M., Maliskova, L., McCarthy, E., Wan, E., Wong, S., Byrnes, L., Lanata, C. M., Gate, R. E., Mostafavi, S., Marson, A., Zaitlen, N., Criswell, L. A., & Ye, C. J. (2018). Multiplexed droplet single-cell RNA-sequencing using natural genetic variation. Nature Biotechnology, 36(1), 89–94. <https://doi.org/10.1038/nbt.4042>
+
+Love, M. I., Anders, S., & Huber, W. (2026, November 24). Analyzing RNA-seq data with DESeq2 [R package vignette]. Bioconductor. <https://bioconductor.org/packages/release/bioc/vignettes/DESeq2/inst/doc/DESeq2.html>
+
+Love, M. I., Huber, W., & Anders, S. (2014). Moderated estimation of fold change and dispersion for RNA-seq data with DESeq2. Genome Biology, 15, Article 550. <https://doi.org/10.1186/s13059-014-0550-8>
+
+\

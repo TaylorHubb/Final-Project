@@ -48,3 +48,13 @@ row.names = colnames(count_matrix)
 keep_genes <- rowSums(count_matrix >= 10) >=8
 count_matrix_filt <- count_matrix[keep_genes, ]
 ```
+
+```{r}
+#Step 4: Normalization
+dds <- DESeqDataSetFromMatrix(
+  countData = count_matrix_filt,
+  colData = sample_table,
+  design = ~ donor + condition 
+)
+dds <- estimateSizeFactors(dds)
+```

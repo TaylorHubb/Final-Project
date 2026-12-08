@@ -77,3 +77,13 @@ ggplot(pca_data, aes(x = PC1, y = PC2, color = condition, shape = donor)) +
   ) +
   theme_minimal()
 ```
+
+```{r}
+#Step 6: Test for differential expression
+dds <- DESeq(dds)
+res_cd8 <- results(dds, contrast = c("condition", "stimulated", "control"), alpha = 0.05)
+
+sig_genes <- as.data.frame(res_cd8) %>%
+  rownames_to_column("gene_id") %>%
+  filter(!is.na(padj), padj < 0.05)
+```

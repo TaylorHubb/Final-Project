@@ -15,3 +15,30 @@ control_raw <- read.csv("full_control_CD8_donor_counts.csv", header = TRUE)
 stim_raw <- read.csv("full_stimulated_CD8_donor_counts.csv", header = TRUE)
 
 ```
+
+```{r}
+#Step 2: Combine control and stimulated profiles
+control_counts <- control_raw %>%
+  select(starts_with("donor_")) %>%
+  rename_with(~ paste0(.x, "_control"))
+
+stim_counts <- stim_raw %>%
+  select(starts_with("donor_")) %>%
+  rename_with(~ paste0(.x, "_stimulated"))
+
+count_matrix <- cbind(control_counts, stim_counts) %>%
+  as.matrix()
+
+row.names(count_matrix) <- control_raw$gene_id
+storage.mode(count_matrix) <- "integer"
+
+
+sample_table <- data.frame(
+  sample_id = colnames(count_matrix),
+  donor = factor(sub("_(control|stimulated)$", "", colnames(count_matrix))),
+  condition = factor(
+  sub("^donor_[0-9]+_", "", colnames(count_matrix)),
+  levels = c("control", "stimulated")),
+row.names = colnames(count_matrix)
+)
+```

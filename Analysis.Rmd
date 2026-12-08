@@ -15,11 +15,3 @@ control_raw <- read.csv("full_control_CD8_donor_counts.csv", header = TRUE)
 stim_raw <- read.csv("full_stimulated_CD8_donor_counts.csv", header = TRUE)
 
 ```
-
-```{r}
-dim(control_raw)
-dim(stim_raw)
-
-head(colnames(control_raw), 10)
-head(colnames(stim_raw), 10)
-```

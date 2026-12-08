@@ -60,7 +60,7 @@ dds <- estimateSizeFactors(dds)
 ```
 
 ```{r}
-#Step 5: Explore sample relationships
+#Step 5: Explore sample relationships with PCA
 vsd <- vst(dds, blind = FALSE)
 pca_data <- plotPCA(vsd, intgroup = c("condition", "donor"), returnData = TRUE)
 percent_var <- round(100 * attr(pca_data, "percentVar"))

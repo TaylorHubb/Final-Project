@@ -58,3 +58,22 @@ dds <- DESeqDataSetFromMatrix(
 )
 dds <- estimateSizeFactors(dds)
 ```
+
+```{r}
+#Step 5: Explore sample relationships
+vsd <- vst(dds, blind = FALSE)
+pca_data <- plotPCA(vsd, intgroup = c("condition", "donor"), returnData = TRUE)
+percent_var <- round(100 * attr(pca_data, "percentVar"))
+
+ggplot(pca_data, aes(x = PC1, y = PC2, color = condition, shape = donor)) +
+  geom_point(size = 3) +
+  scale_shape_manual(values = c(16, 17, 15, 3, 7, 8, 4, 18)) +
+  labs(
+    title = "PCA of VST-Transformed CD8 T-Cell Pseudobulk Profiles",
+    x = paste0("PC1: ", percent_var[1], "% variance"),
+    y = paste0("PC2: ", percent_var[2], "% variance"),
+    color = "Condition",
+    shape = "Donor"
+  ) +
+  theme_minimal()
+```

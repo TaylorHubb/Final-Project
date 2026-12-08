@@ -42,3 +42,9 @@ sample_table <- data.frame(
 row.names = colnames(count_matrix)
 )
 ```
+
+```{r}
+#Step 3: Filter out genes with little expression
+keep_genes <- rowSums(count_matrix >= 10) >=8
+count_matrix_filt <- count_matrix[keep_genes, ]
+```
